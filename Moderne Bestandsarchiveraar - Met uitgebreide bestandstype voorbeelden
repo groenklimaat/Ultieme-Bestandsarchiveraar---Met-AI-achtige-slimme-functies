@@ -1,0 +1,621 @@
+#!/usr/bin/env python3
+"""
+Moderne Bestandsarchiveraar - Met uitgebreide bestandstype voorbeelden
+Toont direct welke bestandstypen in welke categorie vallen
+"""
+
+import os
+import shutil
+import hashlib
+import threading
+from pathlib import Path
+from collections import defaultdict
+from datetime import datetime
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox, scrolledtext
+
+# Uitgebreide categorieën met duidelijke voorbeelden
+CATEGORIEEN = {
+    '🖼️ Afbeeldingen': {
+        'extensies': {'.jpg', '.jpeg', '.png', '.gif', '.bmp', '.tiff', '.svg', '.webp', '.ico', '.heic'},
+        'voorbeelden': ['foto.jpg', 'afbeelding.png', 'logo.svg']
+    },
+    '📄 Documenten': {
+        'extensies': {'.pdf', '.doc', '.docx', '.txt', '.rtf', '.odt', '.xls', '.xlsx', '.ppt', '.pptx', '.csv', '.md', '.tex'},
+        'voorbeelden': ['rapport.pdf', 'notities.txt', 'presentatie.pptx']
+    },
+    '🎬 Video': {
+        'extensies': {'.mp4', '.avi', '.mov', '.mkv', '.wmv', '.flv', '.webm', '.m4v', '.mpeg', '.mpg'},
+        'voorbeelden': ['film.mp4', 'clip.avi', 'video.mov']
+    },
+    '🎵 Muziek': {
+        'extensies': {'.mp3', '.wav', '.flac', '.aac', '.ogg', '.wma', '.m4a', '.opus', '.midi'},
+        'voorbeelden': ['nummer.mp3', 'album.flac', 'podcast.aac']
+    },
+    '📦 Archief': {
+        'extensies': {'.zip', '.rar', '.7z', '.tar', '.gz', '.bz2', '.xz', '.iso', '.cab', '.deb', '.rpm'},
+        'voorbeelden': ['backup.zip', 'software.rar', 'image.iso']
+    },
+    '⚙️ Programma\'s': {
+        'extensies': {'.exe', '.msi', '.dmg', '.pkg', '.app', '.apk', '.jar', '.bat', '.cmd'},
+        'voorbeelden': ['installer.exe', 'app.dmg', 'game.apk']
+    },
+    '🌐 Web & Code': {
+        'extensies': {'.html', '.htm', '.css', '.js', '.php', '.py', '.rb', '.go', '.rs', '.sh', '.xml', '.json', '.yaml', '.yml'},
+        'voorbeelden': ['pagina.html', 'script.py', 'config.json']
+    },
+    '📊 Data': {
+        'extensies': {'.csv', '.xls', '.xlsx', '.json', '.xml', '.sql', '.db', '.sqlite', '.parquet', '.feather'},
+        'voorbeelden': ['data.csv', 'database.sql', 'dataset.json']
+    },
+    '📁 Overig': {
+        'extensies': set(),
+        'voorbeelden': ['ander.bestand', 'onbekend.xyz']
+    }
+}
+
+# Alle extensies voor snelle lookup
+ALL_EXTENSIES = {}
+for cat, data in CATEGORIEEN.items():
+    for ext in data['extensies']:
+        ALL_EXTENSIES[ext] = cat
+
+class Kleuren:
+    """Modern kleurenpalet"""
+    # Donker thema
+    BG_PRIMAIR = "#0f0e17"
+    BG_SECUNDAIR = "#1a1a2e"
+    BG_TERITAIR = "#16213e"
+    BG_ACCENT = "#0f3460"
+    
+    # Tekst kleuren
+    TEXT_PRIMAIR = "#fffffe"
+    TEXT_SECUNDAIR = "#a7a9be"
+    
+    # Accent kleuren
+    ACCENT_GROEN = "#4ecca3"
+    ACCENT_BLAUW = "#6c9bff"
+    ACCENT_PAARS = "#a855f7"
+    ACCENT_ROOD = "#ff6b6b"
+    ACCENT_ORANJE = "#fbbf24"
+    ACCENT_ROZE = "#f472b6"
+    ACCENT_CYAAN = "#22d3ee"
+    
+    # Categorie kleuren (voor labels)
+    CAT_KLEUREN = [
+        "#4ecca3", "#6c9bff", "#a855f7", "#fbbf24", 
+        "#ff6b6b", "#f472b6", "#22d3ee", "#fb923c"
+    ]
+
+class CategorieWidget(tk.Frame):
+    """Widget voor het tonen van een categorie met voorbeelden"""
+    def __init__(self, parent, categorie_naam, data, kleur):
+        super().__init__(parent, bg=Kleuren.BG_SECUNDAIR, relief='flat', bd=1)
+        self.configure(highlightbackground=Kleuren.BG_ACCENT, highlightthickness=1)
+        
+        # Categorie header met kleur
+        header = tk.Frame(self, bg=Kleuren.BG_SECUNDAIR)
+        header.pack(fill='x', padx=10, pady=5)
+        
+        # Gekleurde indicator
+        indicator = tk.Frame(header, bg=kleur, width=4, height=20)
+        indicator.pack(side='left', padx=(0, 8))
+        
+        # Categorie naam en extensies
+        naam_label = tk.Label(header, text=categorie_naam, 
+                             font=('Segoe UI', 10, 'bold'),
+                             bg=Kleuren.BG_SECUNDAIR, fg=Kleuren.TEXT_PRIMAIR)
+        naam_label.pack(side='left')
+        
+        # Toon extensies
+        if data['extensies']:
+            ext_str = ', '.join(sorted(data['extensies'])[:6])
+            if len(data['extensies']) > 6:
+                ext_str += f" +{len(data['extensies'])-6} meer"
+            ext_label = tk.Label(header, text=ext_str, 
+                               font=('Segoe UI', 8),
+                               bg=Kleuren.BG_SECUNDAIR, fg=Kleuren.TEXT_SECUNDAIR)
+            ext_label.pack(side='left', padx=(10, 0))
+        
+        # Voorbeelden in een scrollbare container
+        voorbeelden_frame = tk.Frame(self, bg=Kleuren.BG_TERITAIR)
+        voorbeelden_frame.pack(fill='x', padx=10, pady=(0, 5))
+        
+        # Toon voorbeelden als kleine chips
+        for voorbeeld in data['voorbeelden'][:4]:
+            chip = tk.Label(voorbeelden_frame, text=f"📎 {voorbeeld}", 
+                          font=('Segoe UI', 8),
+                          bg=Kleuren.BG_ACCENT, fg=Kleuren.TEXT_SECUNDAIR,
+                          padx=6, pady=2, relief='flat')
+            chip.pack(side='left', padx=(0, 4), pady=2)
+
+class ModerneArchiveraar:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("📁 Moderne Bestandsarchiveraar")
+        self.root.geometry("1200x850")
+        self.root.configure(bg=Kleuren.BG_PRIMAIR)
+        
+        # Stijlconfiguratie
+        self.stijl = ttk.Style()
+        self.stijl.theme_use('clam')
+        self.stijl.configure('TFrame', background=Kleuren.BG_PRIMAIR)
+        self.stijl.configure('TLabel', background=Kleuren.BG_PRIMAIR, 
+                           foreground=Kleuren.TEXT_PRIMAIR)
+        
+        # Variabelen
+        self.bron_map = tk.StringVar()
+        self.doel_map = tk.StringVar()
+        self.verwijder_duplicaten = tk.BooleanVar(value=True)
+        self.is_running = False
+        self.totaal_bestanden = 0
+        self.verwerkt = 0
+        
+        self.maak_interface()
+        
+    def maak_interface(self):
+        """Bouwt de volledige GUI op"""
+        # Hoofdcontainer
+        hoofd_frame = tk.Frame(self.root, bg=Kleuren.BG_PRIMAIR)
+        hoofd_frame.pack(fill='both', expand=True, padx=20, pady=20)
+        
+        # Titel sectie
+        titel_frame = tk.Frame(hoofd_frame, bg=Kleuren.BG_PRIMAIR)
+        titel_frame.pack(fill='x', pady=(0, 20))
+        
+        titel = tk.Label(titel_frame, text="📂 Bestandsarchiveraar", 
+                        font=('Segoe UI', 28, 'bold'), 
+                        bg=Kleuren.BG_PRIMAIR, fg=Kleuren.ACCENT_GROEN)
+        titel.pack(side='left')
+        
+        subtitel = tk.Label(titel_frame, 
+                          text="Sorteer bestanden automatisch op type • Herken duplicaten",
+                          font=('Segoe UI', 11),
+                          bg=Kleuren.BG_PRIMAIR, fg=Kleuren.TEXT_SECUNDAIR)
+        subtitel.pack(side='left', padx=(20, 0))
+        
+        # Split paneel
+        split = tk.PanedWindow(hoofd_frame, orient='horizontal', 
+                              bg=Kleuren.BG_PRIMAIR, sashrelief='flat')
+        split.pack(fill='both', expand=True)
+        
+        # Linker paneel - Instellingen en categorieën
+        links = tk.Frame(split, bg=Kleuren.BG_PRIMAIR)
+        split.add(links, width=500)
+        
+        # Instellingen kaart
+        instellingen = tk.Frame(links, bg=Kleuren.BG_SECUNDAIR, relief='flat', bd=1)
+        instellingen.configure(highlightbackground=Kleuren.BG_ACCENT, highlightthickness=1)
+        instellingen.pack(fill='x', pady=(0, 10))
+        
+        # Titel instellingen
+        tk.Label(instellingen, text="⚙️ Instellingen", 
+                font=('Segoe UI', 12, 'bold'),
+                bg=Kleuren.BG_SECUNDAIR, fg=Kleuren.ACCENT_BLAUW).pack(anchor='w', 
+                pady=(10, 5), padx=15)
+        
+        # Bronmap
+        tk.Label(instellingen, text="📂 Bronmap", font=('Segoe UI', 10, 'bold'),
+                bg=Kleuren.BG_SECUNDAIR, fg=Kleuren.TEXT_PRIMAIR).pack(anchor='w', 
+                pady=(5, 2), padx=15)
+        
+        bron_frame = tk.Frame(instellingen, bg=Kleuren.BG_SECUNDAIR)
+        bron_frame.pack(fill='x', padx=15, pady=(0, 8))
+        
+        bron_entry = tk.Entry(bron_frame, textvariable=self.bron_map, 
+                            font=('Segoe UI', 10), bg=Kleuren.BG_PRIMAIR, 
+                            fg=Kleuren.TEXT_PRIMAIR,
+                            relief='flat', highlightthickness=1)
+        bron_entry.configure(highlightbackground=Kleuren.BG_ACCENT, 
+                           highlightcolor=Kleuren.ACCENT_BLAUW)
+        bron_entry.pack(side='left', fill='x', expand=True)
+        
+        tk.Button(bron_frame, text="📁 Bladeren", command=self.kies_bron,
+                 font=('Segoe UI', 10), bg=Kleuren.BG_ACCENT, 
+                 fg=Kleuren.TEXT_PRIMAIR,
+                 relief='flat', padx=15, cursor='hand2').pack(side='right', padx=(10, 0))
+        
+        # Doelmap
+        tk.Label(instellingen, text="🎯 Doelmap", font=('Segoe UI', 10, 'bold'),
+                bg=Kleuren.BG_SECUNDAIR, fg=Kleuren.TEXT_PRIMAIR).pack(anchor='w', 
+                pady=(5, 2), padx=15)
+        
+        doel_frame = tk.Frame(instellingen, bg=Kleuren.BG_SECUNDAIR)
+        doel_frame.pack(fill='x', padx=15, pady=(0, 8))
+        
+        doel_entry = tk.Entry(doel_frame, textvariable=self.doel_map,
+                            font=('Segoe UI', 10), bg=Kleuren.BG_PRIMAIR, 
+                            fg=Kleuren.TEXT_PRIMAIR,
+                            relief='flat', highlightthickness=1)
+        doel_entry.configure(highlightbackground=Kleuren.BG_ACCENT, 
+                           highlightcolor=Kleuren.ACCENT_BLAUW)
+        doel_entry.pack(side='left', fill='x', expand=True)
+        
+        tk.Button(doel_frame, text="📁 Bladeren", command=self.kies_doel,
+                 font=('Segoe UI', 10), bg=Kleuren.BG_ACCENT, 
+                 fg=Kleuren.TEXT_PRIMAIR,
+                 relief='flat', padx=15, cursor='hand2').pack(side='right', padx=(10, 0))
+        
+        # Scheiding
+        tk.Frame(instellingen, bg=Kleuren.BG_ACCENT, height=1).pack(fill='x', 
+                padx=15, pady=8)
+        
+        # Opties
+        opties_frame = tk.Frame(instellingen, bg=Kleuren.BG_SECUNDAIR)
+        opties_frame.pack(fill='x', padx=15, pady=(0, 10))
+        
+        tk.Checkbutton(opties_frame, text="🗑️ Duplicaten verwijderen", 
+                      variable=self.verwijder_duplicaten,
+                      bg=Kleuren.BG_SECUNDAIR, fg=Kleuren.TEXT_PRIMAIR,
+                      selectcolor=Kleuren.BG_ACCENT, font=('Segoe UI', 10)).pack(side='left')
+        
+        # Status en voortgang
+        status_frame = tk.Frame(instellingen, bg=Kleuren.BG_SECUNDAIR)
+        status_frame.pack(fill='x', padx=15, pady=(0, 10))
+        
+        self.status_label = tk.Label(status_frame, text="✅ Klaar om te starten",
+                                   font=('Segoe UI', 10), 
+                                   bg=Kleuren.BG_SECUNDAIR, fg=Kleuren.ACCENT_GROEN)
+        self.status_label.pack(anchor='w')
+        
+        self.progress = ttk.Progressbar(instellingen, orient='horizontal', 
+                                        style='TProgressbar')
+        self.progress.pack(fill='x', padx=15, pady=(0, 5))
+        
+        self.progress_label = tk.Label(instellingen, text="0 / 0 bestanden",
+                                     font=('Segoe UI', 9),
+                                     bg=Kleuren.BG_SECUNDAIR, fg=Kleuren.TEXT_SECUNDAIR)
+        self.progress_label.pack(anchor='w', padx=15, pady=(0, 10))
+        
+        # Knoppen
+        knop_frame = tk.Frame(instellingen, bg=Kleuren.BG_SECUNDAIR)
+        knop_frame.pack(fill='x', padx=15, pady=(0, 15))
+        
+        self.start_knop = tk.Button(knop_frame, text="🚀 Start Archivering", 
+                                   command=self.start_archivering,
+                                   font=('Segoe UI', 12, 'bold'), 
+                                   bg=Kleuren.ACCENT_GROEN, fg=Kleuren.BG_PRIMAIR,
+                                   relief='flat', padx=30, pady=8, cursor='hand2')
+        self.start_knop.pack(side='left')
+        
+        self.annuleer_knop = tk.Button(knop_frame, text="⏹️ Annuleren", 
+                                      command=self.annuleer,
+                                      font=('Segoe UI', 10), 
+                                      bg=Kleuren.ACCENT_ROOD, fg=Kleuren.TEXT_PRIMAIR,
+                                      relief='flat', padx=20, pady=8, cursor='hand2',
+                                      state='disabled')
+        self.annuleer_knop.pack(side='left', padx=(10, 0))
+        
+        # Categorieën overzicht
+        cat_section = tk.Label(links, text="📋 Bestandstype Categorieën", 
+                              font=('Segoe UI', 12, 'bold'),
+                              bg=Kleuren.BG_PRIMAIR, fg=Kleuren.ACCENT_PAARS)
+        cat_section.pack(anchor='w', pady=(10, 5))
+        
+        # Scrollbare categorieën
+        cat_container = tk.Frame(links, bg=Kleuren.BG_PRIMAIR)
+        cat_container.pack(fill='both', expand=True)
+        
+        cat_canvas = tk.Canvas(cat_container, bg=Kleuren.BG_PRIMAIR, highlightthickness=0)
+        cat_canvas.pack(side='left', fill='both', expand=True)
+        
+        scrollbar = tk.Scrollbar(cat_container, orient='vertical', 
+                                command=cat_canvas.yview, bg=Kleuren.BG_PRIMAIR)
+        scrollbar.pack(side='right', fill='y')
+        cat_canvas.configure(yscrollcommand=scrollbar.set)
+        
+        # Frame voor categorieën in canvas
+        cat_frame = tk.Frame(cat_canvas, bg=Kleuren.BG_PRIMAIR)
+        cat_canvas.create_window((0, 0), window=cat_frame, anchor='nw', width=460)
+        
+        # Voeg alle categorieën toe met voorbeelden
+        for i, (cat_naam, data) in enumerate(CATEGORIEEN.items()):
+            kleur = Kleuren.CAT_KLEUREN[i % len(Kleuren.CAT_KLEUREN)]
+            widget = CategorieWidget(cat_frame, cat_naam, data, kleur)
+            widget.pack(fill='x', pady=2)
+        
+        # Update scrollregion
+        cat_frame.update_idletasks()
+        cat_canvas.configure(scrollregion=cat_canvas.bbox('all'))
+        
+        # Rechter paneel - Log
+        rechts = tk.Frame(split, bg=Kleuren.BG_PRIMAIR)
+        split.add(rechts, width=600)
+        
+        log_frame = tk.Frame(rechts, bg=Kleuren.BG_SECUNDAIR, relief='flat', bd=1)
+        log_frame.configure(highlightbackground=Kleuren.BG_ACCENT, highlightthickness=1)
+        log_frame.pack(fill='both', expand=True)
+        
+        tk.Label(log_frame, text="📋 Voortgangslog", 
+                font=('Segoe UI', 12, 'bold'),
+                bg=Kleuren.BG_SECUNDAIR, fg=Kleuren.ACCENT_CYAAN).pack(anchor='w', 
+                pady=(10, 5), padx=15)
+        
+        # Log text met kleur tags
+        self.log_text = scrolledtext.ScrolledText(log_frame, 
+                                                 font=('Consolas', 9),
+                                                 bg=Kleuren.BG_PRIMAIR, 
+                                                 fg=Kleuren.TEXT_PRIMAIR,
+                                                 height=30, wrap='word')
+        self.log_text.pack(fill='both', expand=True, padx=15, pady=(0, 15))
+        
+        # Configureer tags voor kleuren
+        self.log_text.tag_configure('succes', foreground=Kleuren.ACCENT_GROEN)
+        self.log_text.tag_configure('error', foreground=Kleuren.ACCENT_ROOD)
+        self.log_text.tag_configure('info', foreground=Kleuren.ACCENT_BLAUW)
+        self.log_text.tag_configure('warning', foreground=Kleuren.ACCENT_ORANJE)
+        self.log_text.tag_configure('paars', foreground=Kleuren.ACCENT_PAARS)
+        
+        # Start met welkomstbericht
+        self.log("📂 Moderne Bestandsarchiveraar gestart", 'info')
+        self.log("💡 Selecteer een bron- en doelmap en klik op Start", 'info')
+        
+        # Voorbeelden tonen in log
+        self.log("\n📋 Ondersteunde bestandstypen:", 'paars')
+        for cat, data in CATEGORIEEN.items():
+            if data['extensies']:
+                exts = ', '.join(sorted(data['extensies'])[:5])
+                if len(data['extensies']) > 5:
+                    exts += f" +{len(data['extensies'])-5} meer"
+                self.log(f"  {cat}: {exts}", 'info')
+    
+    def log(self, bericht, tag=None):
+        """Voeg bericht toe aan log met optionele tag"""
+        timestamp = datetime.now().strftime("%H:%M:%S")
+        formatted = f"[{timestamp}] {bericht}\n"
+        if tag:
+            self.log_text.insert('end', formatted, tag)
+        else:
+            self.log_text.insert('end', formatted)
+        self.log_text.see('end')
+        self.root.update_idletasks()
+    
+    def kies_bron(self):
+        map = filedialog.askdirectory(title="Selecteer bronmap")
+        if map:
+            self.bron_map.set(map)
+            self.log(f"📂 Bronmap geselecteerd: {map}", 'info')
+    
+    def kies_doel(self):
+        map = filedialog.askdirectory(title="Selecteer doelmap")
+        if map:
+            self.doel_map.set(map)
+            self.log(f"🎯 Doelmap geselecteerd: {map}", 'info')
+    
+    def start_archivering(self):
+        if self.is_running:
+            return
+        
+        bron = self.bron_map.get().strip()
+        doel = self.doel_map.get().strip()
+        
+        if not bron or not doel:
+            messagebox.showerror("Fout", "Selecteer zowel een bron- als doelmap.")
+            return
+        
+        if os.path.abspath(bron) == os.path.abspath(doel):
+            messagebox.showerror("Fout", "Bron en doel mogen niet dezelfde map zijn.")
+            return
+        
+        if not os.path.exists(bron):
+            messagebox.showerror("Fout", "Bronmap bestaat niet.")
+            return
+        
+        self.log("🚀 Start archivering...", 'succes')
+        self.log(f"📂 Bron: {bron}", 'info')
+        self.log(f"🎯 Doel: {doel}", 'info')
+        self.log(f"🗑️ Duplicaten: {'verwijderen' if self.verwijder_duplicaten.get() else 'verplaatsen'}", 'info')
+        
+        self.start_knop.config(state='disabled')
+        self.annuleer_knop.config(state='normal')
+        self.is_running = True
+        
+        threading.Thread(target=self.archiveren, args=(bron, doel), daemon=True).start()
+    
+    def annuleer(self):
+        self.is_running = False
+        self.log("⏹️ Archivering geannuleerd.", 'warning')
+        self.start_knop.config(state='normal')
+        self.annuleer_knop.config(state='disabled')
+        self.status_label.config(text="⏹️ Geannuleerd", fg=Kleuren.ACCENT_ORANJE)
+    
+    def archiveren(self, bron, doel):
+        try:
+            self.totaal_bestanden = 0
+            self.verwerkt = 0
+            
+            self.log("📂 Scannen van bestanden...", 'info')
+            bestanden = self.verzamel_bestanden(bron)
+            
+            if not bestanden:
+                self.log("⚠️ Geen bestanden gevonden in de bronmap.", 'warning')
+                self.is_running = False
+                self.root.after(0, self.archivering_klaar)
+                return
+            
+            self.totaal_bestanden = len(bestanden)
+            self.log(f"📊 {self.totaal_bestanden} bestanden gevonden.", 'info')
+            
+            # Toon bestandstype verdeling
+            type_count = defaultdict(int)
+            for bestand in bestanden:
+                ext = Path(bestand).suffix.lower()
+                type_count[ext if ext else 'geen extensie'] += 1
+            
+            self.log("📋 Bestandstype verdeling:", 'paars')
+            for ext, count in sorted(type_count.items(), key=lambda x: -x[1])[:10]:
+                self.log(f"  {ext or '(geen)'}: {count} bestanden", 'info')
+            if len(type_count) > 10:
+                self.log(f"  ... en {len(type_count)-10} andere typen", 'info')
+            
+            # Bereken hashes
+            self.log("🔐 Hashes berekenen voor duplicate detectie...", 'info')
+            hash_map = defaultdict(list)
+            for i, bestand in enumerate(bestanden, 1):
+                if not self.is_running:
+                    return
+                hash_val = self.md5_van_bestand(bestand)
+                if hash_val:
+                    hash_map[hash_val].append(bestand)
+                self.verwerkt = i
+                self.root.after(0, self.update_progress)
+            
+            # Identificeer duplicaten
+            uniek = []
+            duplicaten = []
+            for hash_val, lijst in hash_map.items():
+                if len(lijst) > 1:
+                    uniek.append(lijst[0])
+                    duplicaten.extend(lijst[1:])
+                else:
+                    uniek.append(lijst[0])
+            
+            self.log(f"🆕 Unieke bestanden: {len(uniek)}", 'succes')
+            self.log(f"📋 Duplicaten: {len(duplicaten)}", 'warning')
+            
+            if duplicaten:
+                self.log("📋 Voorbeelden van duplicaten:", 'warning')
+                for dup in duplicaten[:3]:
+                    self.log(f"  📎 {os.path.basename(dup)}", 'warning')
+            
+            if not uniek:
+                self.log("⚠️ Geen unieke bestanden om te sorteren.", 'warning')
+                self.is_running = False
+                self.root.after(0, self.archivering_klaar)
+                return
+            
+            # Maak doelmap
+            os.makedirs(doel, exist_ok=True)
+            
+            # Sorteer unieke bestanden
+            self.log("📦 Bestanden sorteren per categorie...", 'info')
+            verplaatst = 0
+            
+            for i, bron_pad in enumerate(uniek, 1):
+                if not self.is_running:
+                    return
+                
+                bestandsnaam = os.path.basename(bron_pad)
+                categorie = self.krijg_categorie(bron_pad)
+                doel_categorie = os.path.join(doel, categorie)
+                os.makedirs(doel_categorie, exist_ok=True)
+                
+                doel_pad = os.path.join(doel_categorie, bestandsnaam)
+                
+                # Voorkom overschrijven
+                if os.path.exists(doel_pad):
+                    basis, ext = os.path.splitext(bestandsnaam)
+                    teller = 1
+                    while True:
+                        nieuwe_naam = f"{basis}_{teller}{ext}"
+                        nieuw_doel = os.path.join(doel_categorie, nieuwe_naam)
+                        if not os.path.exists(nieuw_doel):
+                            doel_pad = nieuw_doel
+                            break
+                        teller += 1
+                
+                try:
+                    shutil.move(bron_pad, doel_pad)
+                    verplaatst += 1
+                    if verplaatst % 10 == 0:
+                        self.log(f"  📦 {verplaatst}/{len(uniek)} bestanden verplaatst", 'info')
+                except Exception as e:
+                    self.log(f"❌ Fout bij verplaatsen {bestandsnaam}: {e}", 'error')
+                
+                self.verwerkt = i
+                self.root.after(0, self.update_progress)
+            
+            self.log(f"✅ {verplaatst} bestanden succesvol gesorteerd!", 'succes')
+            
+            # Verwerk duplicaten
+            if duplicaten:
+                if self.verwijder_duplicaten.get():
+                    self.log("🗑️ Duplicaten verwijderen...", 'warning')
+                    verwijderd = 0
+                    for dup in duplicaten:
+                        if not self.is_running:
+                            return
+                        try:
+                            os.remove(dup)
+                            verwijderd += 1
+                        except Exception as e:
+                            self.log(f"❌ Fout bij verwijderen: {e}", 'error')
+                    self.log(f"🗑️ {verwijderd} duplicaten verwijderd", 'succes')
+                else:
+                    self.log("📦 Duplicaten verplaatsen naar _Duplicaten...", 'info')
+                    duplicaat_map = os.path.join(doel, '_Duplicaten')
+                    os.makedirs(duplicaat_map, exist_ok=True)
+                    verplaatst_dup = 0
+                    for dup in duplicaten:
+                        if not self.is_running:
+                            return
+                        try:
+                            shutil.move(dup, os.path.join(duplicaat_map, os.path.basename(dup)))
+                            verplaatst_dup += 1
+                        except Exception as e:
+                            self.log(f"❌ Fout bij verplaatsen: {e}", 'error')
+                    self.log(f"📦 {verplaatst_dup} duplicaten verplaatst naar _Duplicaten", 'info')
+            
+            # Eindoverzicht
+            self.log("\n" + "="*50, 'paars')
+            self.log("🎉 ARCHIVERING VOLTOOID!", 'succes')
+            self.log(f"📊 Totaal verwerkt: {self.totaal_bestanden} bestanden", 'info')
+            self.log(f"📁 Gesorteerd: {verplaatst} bestanden", 'succes')
+            self.log(f"📋 Duplicaten: {len(duplicaten)} bestanden", 'warning')
+            self.log("="*50, 'paars')
+            
+        except Exception as e:
+            self.log(f"❌ Onverwachte fout: {e}", 'error')
+        finally:
+            self.is_running = False
+            self.root.after(0, self.archivering_klaar)
+    
+    def archivering_klaar(self):
+        self.start_knop.config(state='normal')
+        self.annuleer_knop.config(state='disabled')
+        self.progress['value'] = 100
+        self.progress_label.config(text="✅ Klaar!")
+        if not self.is_running:
+            self.status_label.config(text="⏹️ Gestopt", fg=Kleuren.ACCENT_ORANJE)
+        else:
+            self.status_label.config(text="✅ Klaar", fg=Kleuren.ACCENT_GROEN)
+    
+    def update_progress(self):
+        if self.totaal_bestanden > 0:
+            pct = (self.verwerkt / self.totaal_bestanden) * 100
+            self.progress['value'] = min(pct, 100)
+            self.progress_label.config(text=f"{self.verwerkt} / {self.totaal_bestanden} bestanden")
+            self.status_label.config(text=f"🔃 Bezig... {int(pct)}%")
+    
+    def verzamel_bestanden(self, bronmap):
+        """Verzamel alle bestanden in bronmap en submappen."""
+        bestanden = []
+        for root, dirs, files in os.walk(bronmap):
+            for bestand in files:
+                volledig_pad = os.path.join(root, bestand)
+                if os.path.isfile(volledig_pad):
+                    bestanden.append(volledig_pad)
+        return bestanden
+    
+    def md5_van_bestand(self, bestandspad, chunk_size=8192):
+        """Bereken MD5-hash van een bestand."""
+        hash_md5 = hashlib.md5()
+        try:
+            with open(bestandspad, 'rb') as f:
+                for chunk in iter(lambda: f.read(chunk_size), b''):
+                    hash_md5.update(chunk)
+            return hash_md5.hexdigest()
+        except (IOError, OSError):
+            return None
+    
+    def krijg_categorie(self, bestandspad):
+        """Bepaal categorie op basis van extensie."""
+        ext = Path(bestandspad).suffix.lower()
+        if ext in ALL_EXTENSIES:
+            return ALL_EXTENSIES[ext]
+        return '📁 Overig'
+
+if __name__ == '__main__':
+    root = tk.Tk()
+    app = ModerneArchiveraar(root)
+    root.mainloop()
